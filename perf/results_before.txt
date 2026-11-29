@@ -1,0 +1,98 @@
+Pager usage is off.
+Timing is off.
+=== Dynamic Q1 member with open loans ===
+=== Q1: open loans for member,4452,===
+                                                                       QUERY PLAN                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=43.06..3314.91 rows=1 width=26) (actual time=0.226..0.449 rows=5.00 loops=1)
+   Buffers: shared hit=58
+   ->  Nested Loop  (cost=42.77..3314.53 rows=1 width=20) (actual time=0.214..0.398 rows=5.00 loops=1)
+         Buffers: shared hit=43
+         ->  Bitmap Heap Scan on loan l  (cost=42.48..3306.22 rows=1 width=20) (actual time=0.195..0.334 rows=5.00 loops=1)
+               Recheck Cond: (returned_on IS NULL)
+               Filter: (member_id = 4452)
+               Rows Removed by Filter: 1995
+               Heap Blocks: exact=14
+               Buffers: shared hit=21
+               ->  Bitmap Index Scan on uq_loan_one_open_per_copy  (cost=0.00..42.48 rows=2041 width=0) (actual time=0.064..0.065 rows=2000.00 loops=1)
+                     Index Searches: 1
+                     Buffers: shared hit=7
+         ->  Index Scan using copy_pkey on copy c  (cost=0.29..8.31 rows=1 width=8) (actual time=0.011..0.011 rows=1.00 loops=5)
+               Index Cond: (copy_id = l.copy_id)
+               Index Searches: 5
+               Buffers: shared hit=19
+   ->  Index Scan using title_pkey on title t  (cost=0.29..0.37 rows=1 width=14) (actual time=0.009..0.010 rows=1.00 loops=5)
+         Index Cond: (title_id = c.title_id)
+         Index Searches: 5
+         Buffers: shared hit=15
+ Planning:
+   Buffers: shared hit=130
+ Planning Time: 0.674 ms
+ Execution Time: 0.492 ms
+(25 rows)
+
+=== Q2: titles containing the databases keyword ===
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
+ Seq Scan on title  (cost=0.00..1485.00 rows=3607 width=18) (actual time=0.033..13.392 rows=3595.00 loops=1)
+   Filter: (keywords @> '{databases}'::text[])
+   Rows Removed by Filter: 46405
+   Buffers: shared hit=863
+ Planning:
+   Buffers: shared hit=84
+ Planning Time: 0.433 ms
+ Execution Time: 13.588 ms
+(8 rows)
+
+=== Q3: loans per branch in June 2024 ===
+                                                                           QUERY PLAN                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=10054.88..10056.40 rows=610 width=40) (actual time=41.499..44.577 rows=10.00 loops=1)
+   Sort Key: (count(*)) DESC
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=5260
+   ->  Finalize GroupAggregate  (cost=9842.73..10026.66 rows=610 width=40) (actual time=41.474..44.561 rows=10.00 loops=1)
+         Group Key: b.name
+         Buffers: shared hit=5260
+         ->  Gather Merge  (cost=9842.73..10013.24 rows=1464 width=40) (actual time=41.468..44.551 rows=30.00 loops=1)
+               Workers Planned: 2
+               Workers Launched: 2
+               Buffers: shared hit=5260
+               ->  Sort  (cost=8842.71..8844.23 rows=610 width=40) (actual time=37.159..37.162 rows=10.00 loops=3)
+                     Sort Key: b.name
+                     Sort Method: quicksort  Memory: 25kB
+                     Buffers: shared hit=5260
+                     Worker 0:  Sort Method: quicksort  Memory: 25kB
+                     Worker 1:  Sort Method: quicksort  Memory: 25kB
+                     ->  Partial HashAggregate  (cost=8808.39..8814.49 rows=610 width=40) (actual time=37.097..37.102 rows=10.00 loops=3)
+                           Group Key: b.name
+                           Batches: 1  Memory Usage: 49kB
+                           Buffers: shared hit=5244
+                           Worker 0:  Batches: 1  Memory Usage: 49kB
+                           Worker 1:  Batches: 1  Memory Usage: 49kB
+                           ->  Hash Join  (cost=1890.72..8764.48 rows=8781 width=32) (actual time=18.116..35.283 rows=7113.67 loops=3)
+                                 Hash Cond: (c.branch_id = b.branch_id)
+                                 Buffers: shared hit=5244
+                                 ->  Hash Join  (cost=1867.00..8717.55 rows=8781 width=4) (actual time=18.076..33.965 rows=7113.67 loops=3)
+                                       Hash Cond: (l.copy_id = c.copy_id)
+                                       Buffers: shared hit=5241
+                                       ->  Parallel Seq Scan on loan l  (cost=0.00..6827.50 rows=8781 width=4) (actual time=0.024..12.988 rows=7113.67 loops=3)
+                                             Filter: ((borrowed_on >= '2024-06-01'::date) AND (borrowed_on <= '2024-06-30'::date))
+                                             Rows Removed by Filter: 160220
+                                             Buffers: shared hit=3690
+                                       ->  Hash  (cost=1117.00..1117.00 rows=60000 width=8) (actual time=17.627..17.627 rows=60000.00 loops=3)
+                                             Buckets: 65536  Batches: 1  Memory Usage: 2856kB
+                                             Buffers: shared hit=1551
+                                             ->  Seq Scan on copy c  (cost=0.00..1117.00 rows=60000 width=8) (actual time=0.035..6.602 rows=60000.00 loops=3)
+                                                   Buffers: shared hit=1551
+                                 ->  Hash  (cost=16.10..16.10 rows=610 width=36) (actual time=0.023..0.023 rows=10.00 loops=3)
+                                       Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                       Buffers: shared hit=3
+                                       ->  Seq Scan on branch b  (cost=0.00..16.10 rows=610 width=36) (actual time=0.015..0.016 rows=10.00 loops=3)
+                                             Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=71
+ Planning Time: 0.583 ms
+ Execution Time: 44.750 ms
+(47 rows)
+

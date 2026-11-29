@@ -1,0 +1,11 @@
+Run this file before and after applying perf/02_indexes.sql.
+The trigger remains enabled; the insert is rolled back, so this measures real write cost
+while preserving existing loan and audit data.
+Timing is on.
+BEGIN
+Time: 0.178 ms
+INSERT 0 100000
+Time: 10153.105 ms (00:10.153)
+ROLLBACK
+Time: 0.676 ms
+Timing is off.
