@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="900" viewBox="0 0 1500 900">
+  <rect width="1500" height="900" fill="#f8fafc"/>
+  <text x="750" y="55" text-anchor="middle" font-family="Arial, sans-serif" font-size="28" font-weight="700" fill="#0f172a">Ontologie minimale - Réseau de bibliothèques</text>
+
+  <defs>
+    <style>
+      .box { fill:#ffffff; stroke-width:2; }
+      .title { font-family:Arial, sans-serif; font-size:17px; font-weight:700; fill:#0f172a; }
+      .attr { font-family:Consolas, monospace; font-size:13px; fill:#334155; }
+      .rel { font-family:Arial, sans-serif; font-size:13px; fill:#475569; }
+      .line { fill:none; stroke:#475569; stroke-width:2; }
+      .yellow { stroke:#eab308; } .blue { stroke:#2563eb; } .cyan { stroke:#0891b2; }
+      .green { stroke:#16a34a; } .purple { stroke:#9333ea; } .orange { stroke:#ea580c; }
+    </style>
+  </defs>
+
+  <!-- Relations -->
+  <path class="line yellow" d="M430 280 H625"/>
+  <text class="rel" x="500" y="268">classifie</text>
+  <path class="line purple" d="M895 340 H930"/>
+  <text class="rel" x="895" y="328">écrit</text>
+  <path class="line purple" d="M895 400 V470 H930"/>
+  <text class="rel" x="835" y="446">participe</text>
+  <path class="line cyan" d="M760 435 V560"/>
+  <text class="rel" x="770" y="505">possède</text>
+  <path class="line green" d="M760 725 V760"/>
+  <text class="rel" x="770" y="748">est à</text>
+  <path class="line orange" d="M895 642 H930"/>
+  <text class="rel" x="895" y="630">fait l'objet de</text>
+  <path class="line green" d="M1110 642 H1150"/>
+  <text class="rel" x="1110" y="630">effectue</text>
+  <path class="line orange" d="M1020 725 V742 H1150 V760"/>
+  <text class="rel" x="1070" y="734">génère</text>
+  <path class="line purple" d="M895 395 V322 H1150"/>
+  <text class="rel" x="1000" y="310">réserve</text>
+
+  <!-- Category -->
+  <g transform="translate(180,250)">
+    <rect class="box yellow" width="250" height="145"/>
+    <rect width="250" height="42" fill="#fff7cc" stroke="#eab308" stroke-width="2"/>
+    <text class="title" x="125" y="27" text-anchor="middle">Category</text>
+    <line x1="0" y1="42" x2="250" y2="42" stroke="#eab308" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+category_id: int PK</text>
+    <text class="attr" x="15" y="92">+name: text UK</text>
+  </g>
+
+  <!-- Title -->
+  <g transform="translate(625,250)">
+    <rect class="box blue" width="270" height="185"/>
+    <rect width="270" height="42" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text class="title" x="135" y="27" text-anchor="middle">Title</text>
+    <line x1="0" y1="42" x2="270" y2="42" stroke="#2563eb" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+title_id: serial PK</text>
+    <text class="attr" x="15" y="92">+isbn: varchar(13) UK</text>
+    <text class="attr" x="15" y="116">+name: text</text>
+    <text class="attr" x="15" y="140">+category_id: int FK</text>
+    <text class="attr" x="15" y="164">+keywords: text[]</text>
+  </g>
+
+  <!-- Author -->
+  <g transform="translate(930,250)">
+    <rect class="box purple" width="230" height="145"/>
+    <rect width="230" height="42" fill="#f3e8ff" stroke="#9333ea" stroke-width="2"/>
+    <text class="title" x="115" y="27" text-anchor="middle">Author</text>
+    <line x1="0" y1="42" x2="230" y2="42" stroke="#9333ea" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+author_id: serial PK</text>
+    <text class="attr" x="15" y="92">+full_name: text</text>
+    <text class="attr" x="15" y="116">+born_year: int</text>
+  </g>
+
+  <!-- title_author -->
+  <g transform="translate(930,430)">
+    <rect class="box purple" width="230" height="105"/>
+    <rect width="230" height="42" fill="#f3e8ff" stroke="#9333ea" stroke-width="2"/>
+    <text class="title" x="115" y="27" text-anchor="middle">title_author</text>
+    <line x1="0" y1="42" x2="230" y2="42" stroke="#9333ea" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+title_id: int PK, FK</text>
+    <text class="attr" x="15" y="92">+author_id: int PK, FK</text>
+  </g>
+
+  <!-- Copy -->
+  <g transform="translate(625,560)">
+    <rect class="box cyan" width="270" height="165"/>
+    <rect width="270" height="42" fill="#cffafe" stroke="#0891b2" stroke-width="2"/>
+    <text class="title" x="135" y="27" text-anchor="middle">Copy</text>
+    <line x1="0" y1="42" x2="270" y2="42" stroke="#0891b2" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+copy_id: serial PK</text>
+    <text class="attr" x="15" y="92">+title_id: int FK</text>
+    <text class="attr" x="15" y="116">+branch_id: int FK</text>
+    <text class="attr" x="15" y="140">+barcode: text UK</text>
+  </g>
+
+  <!-- Branch -->
+  <g transform="translate(625,760)">
+    <rect class="box green" width="270" height="125"/>
+    <rect width="270" height="42" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+    <text class="title" x="135" y="27" text-anchor="middle">Branch</text>
+    <line x1="0" y1="42" x2="270" y2="42" stroke="#16a34a" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+branch_id: serial PK</text>
+    <text class="attr" x="15" y="92">+name: text UK</text>
+    <text class="attr" x="15" y="116">+address: address_t</text>
+  </g>
+
+  <!-- Member -->
+  <g transform="translate(1150,560)">
+    <rect class="box green" width="260" height="165"/>
+    <rect width="260" height="42" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+    <text class="title" x="130" y="27" text-anchor="middle">Member</text>
+    <line x1="0" y1="42" x2="260" y2="42" stroke="#16a34a" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+member_id: serial PK</text>
+    <text class="attr" x="15" y="92">+card_no: text UK</text>
+    <text class="attr" x="15" y="116">+full_name: text</text>
+    <text class="attr" x="15" y="140">+email: text UK</text>
+  </g>
+
+  <!-- Loan -->
+  <g transform="translate(930,560)">
+    <rect class="box orange" width="180" height="165"/>
+    <rect width="180" height="42" fill="#ffedd5" stroke="#ea580c" stroke-width="2"/>
+    <text class="title" x="90" y="27" text-anchor="middle">Loan</text>
+    <line x1="0" y1="42" x2="180" y2="42" stroke="#ea580c" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+loan_id: bigserial PK</text>
+    <text class="attr" x="15" y="92">+copy_id: int FK</text>
+    <text class="attr" x="15" y="116">+member_id: int FK</text>
+    <text class="attr" x="15" y="140">+due_on: date</text>
+  </g>
+
+  <!-- Reservation -->
+  <g transform="translate(1150,250)">
+    <rect class="box orange" width="260" height="145"/>
+    <rect width="260" height="42" fill="#ffedd5" stroke="#ea580c" stroke-width="2"/>
+    <text class="title" x="130" y="27" text-anchor="middle">Reservation</text>
+    <line x1="0" y1="42" x2="260" y2="42" stroke="#ea580c" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+reservation_id: serial PK</text>
+    <text class="attr" x="15" y="92">+member_id: int FK</text>
+    <text class="attr" x="15" y="116">+title_id: int FK</text>
+  </g>
+
+  <!-- Fine -->
+  <g transform="translate(1150,760)">
+    <rect class="box yellow" width="260" height="125"/>
+    <rect width="260" height="42" fill="#fff7cc" stroke="#eab308" stroke-width="2"/>
+    <text class="title" x="130" y="27" text-anchor="middle">Fine</text>
+    <line x1="0" y1="42" x2="260" y2="42" stroke="#eab308" stroke-width="2"/>
+    <text class="attr" x="15" y="68">+fine_id: serial PK</text>
+    <text class="attr" x="15" y="92">+loan_id: bigint UK, FK</text>
+    <text class="attr" x="15" y="116">+amount: numeric</text>
+  </g>
+</svg>
