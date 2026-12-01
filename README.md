@@ -265,13 +265,13 @@ sequenceDiagram
     participant A as Session A (member D-1)
     participant DB as PostgreSQL
     participant B as Session B (member D-2)
-    A->>DB: BEGIN; CALL sp_borrow_copy(D-1, DEMO-5)
+    A->>DB: BEGIN, then CALL sp_borrow_copy(D-1, DEMO-5)
     DB-->>A: copy row locked (FOR UPDATE), loan created
-    B->>DB: BEGIN; CALL sp_borrow_copy(D-2, DEMO-5)
+    B->>DB: BEGIN, then CALL sp_borrow_copy(D-2, DEMO-5)
     Note over B,DB: B waits on the copy row lock
     A->>DB: COMMIT
-    DB-->>B: re-reads the row: status = on_loan
-    DB-->>B: ERROR: Copy is not available (status: on_loan)
+    DB-->>B: re-reads the row, status is on_loan
+    DB-->>B: ERROR, copy is not available (status on_loan)
 ```
 
 ### Live concurrency demo (two terminals)
