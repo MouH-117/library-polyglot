@@ -5,8 +5,11 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
-        -- New loan: the copy is now out
-        UPDATE copy SET status = 'on_loan' WHERE copy_id = NEW.copy_id;
+        -- New OPEN loan: the copy is now out.
+        -- A historical loan inserted with returned_on already set does not change the copy.
+        IF NEW.returned_on IS NULL THEN
+            UPDATE copy SET status = 'on_loan' WHERE copy_id = NEW.copy_id;
+        END IF;
 
         INSERT INTO loan_audit(table_name, operation, loan_id, copy_id, member_id,
                                old_returned_on, new_returned_on)
@@ -30,7 +33,7 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER trg_loan_after_change
+CREATE OR REPLACE TRIGGER trg_loan_after_change
 AFTER INSERT OR UPDATE ON loan
 FOR EACH ROW EXECUTE FUNCTION trg_loan_sync();
 
@@ -46,7 +49,7 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER trg_member_status
+CREATE OR REPLACE TRIGGER trg_member_status
 AFTER UPDATE OF status ON member
 FOR EACH ROW
 WHEN (OLD.status IS DISTINCT FROM NEW.status)
