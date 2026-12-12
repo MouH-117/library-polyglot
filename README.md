@@ -6,7 +6,7 @@ The system uses **the right database for each job**:
 
 | Part | Engine | Role |
 |---|---|---|
-| **1. Object-relational core** | PostgreSQL 18 | The whole domain: normalized schema, business rules in PL/pgSQL, concurrency-safe borrowing, views |
+| **1. Object-relational core** | PostgreSQL 18 | The whole domain: normalized schema, business rules in PL/pgSQL, concurrency-safe borrowing, views, roles and row-level security |
 | **2. NoSQL store** | MongoDB 7 | The book catalogue as nested documents (authors, subjects, editions, reviews) |
 | **3. Performance study** | PostgreSQL 18 | ~500k loans, `EXPLAIN (ANALYZE, BUFFERS)` before/after B-tree, partial and GIN indexes |
 
@@ -14,13 +14,13 @@ The system uses **the right database for each job**:
 flowchart LR
     subgraph PG["PostgreSQL 18 (profile: sql)"]
         direction TB
-        S["Schema, constraints<br/>01_schema, 02_audit"]
-        L["PL/pgSQL logic<br/>03 to 06"]
-        V["Volume data<br/>09_volume"]
+        S["Schema and constraints<br/>01_schema, 02_audit"]
+        L["PL/pgSQL, views, security<br/>03 to 07"]
+        V["Volume + seed data<br/>09_volume, 10_seed"]
         S --> L --> V
     end
     subgraph MG["MongoDB 7 (profile: doc)"]
-        B[("library.books<br/>50,000 documents")]
+        B[("library.books<br/>~50,000 documents")]
     end
     V -- "export_titles.sql<br/>(JSON lines)" --> I["mongoimport"]
     I --> B
@@ -39,7 +39,7 @@ flowchart LR
 4. [Part 1: PostgreSQL object-relational core](#part-1-postgresql-object-relational-core)
 5. [Part 2: MongoDB book catalogue](#part-2-mongodb-book-catalogue)
 6. [Part 3: Performance study](#part-3-performance-study)
-7. [Known issues and next steps](#known-issues-and-next-steps)
+7. [Known limitations](#known-limitations)
 8. [Team](#team)
 
 ---
@@ -66,11 +66,21 @@ Clean rebuild of everything (this is the reproducibility test):
 ```bash
 docker compose --profile sql --profile doc down -v
 docker compose --profile sql --profile doc up -d
-docker compose --profile sql --profile doc ps      # wait until advdb-postgres is "healthy" (volume load: 1 to 3 min)
+```
+
+Wait until the init scripts have **finished**. The container can report `healthy` before that (PostgreSQL runs a temporary server during init), so check the log instead. Repeat until the last line appears (1 to 3 minutes, the volume loads 500k loans):
+
+```bash
+docker compose --profile sql logs postgres | grep -E "running /docker-entrypoint|init process complete|ERROR"
+```
+
+Expected: one `running` line per file from `01_schema.sql` to `10_seed.sql`, then `PostgreSQL init process complete; ready for start up.`, and no `ERROR`.
+
+```bash
 docker exec -it advdb-postgres psql -U student -d advdb -c '\dt'
 ```
 
-Then load MongoDB (Part 2) and run the studies (Parts 1 and 3) as described below.
+Then load MongoDB (Part 2) and run the demos and the study as described below.
 
 - `docker compose --profile sql --profile doc down` stops the services and **keeps** the data.
 - `down -v` also **deletes** the data volumes. PostgreSQL init scripts only run on an empty volume.
@@ -89,14 +99,18 @@ library-polyglot/
 │   ├── 04_triggers.sql       # loan -> copy status + audit, member status audit
 │   ├── 05_procedures.sql     # sp_borrow_copy (row locking), sp_return_copy
 │   ├── 06_views.sql          # v_overdue_loans, mv_branch_monthly_stats
-│   └── 09_volume.sql         # bulk data for the performance study
-├── demo/00_setup.sql         # data for the two-terminal concurrency demo
+│   ├── 07_security.sql       # roles, GRANT/REVOKE, row-level security on loan
+│   ├── 09_volume.sql         # bulk data for the performance study
+│   └── 10_seed.sql           # small readable dataset for the demo
+├── demo/
+│   ├── 00_setup.sql          # data for the two-terminal concurrency demo
+│   └── 99_cleanup.sql        # removes only the demo rows
 ├── mongo/                    # Part 2: export, enrich, queries, model, justification
 ├── perf/                     # Part 3: queries, indexes, raw results, before/after table
 └── docs/                     # report sections, slide outlines, ER diagram
 ```
 
-The gap in numbering is intentional: `07_security.sql` and `10_seed.sql` are planned (see [Known issues](#known-issues-and-next-steps)).
+There is no `08_` file on purpose: `10_seed.sql` runs after `09_volume.sql`, so the volume's random member ids never land on the seed members and their demo states stay predictable.
 
 ---
 
@@ -244,7 +258,7 @@ classDiagram
 |---|---|---|
 | `fn_calc_fine(loan_id)` | function | Late fee: 10 DA per overdue day, capped at 1000 DA (uses today for open loans) |
 | `fn_available_copies(title_id)` | function (returns table) | Available copies of a book per branch |
-| `trg_loan_after_change` | AFTER INSERT/UPDATE trigger on `loan` | Marks the copy `on_loan` / `available` again on return (never revives a `lost`/`repair` copy) and writes `loan_audit` |
+| `trg_loan_after_change` | AFTER INSERT/UPDATE trigger on `loan` | Marks the copy `on_loan` for a new open loan, `available` again on return (never revives a `lost`/`repair` copy), and writes `loan_audit`. A historical loan inserted with `returned_on` already set does not change the copy |
 | `trg_member_status` | AFTER UPDATE OF status trigger on `member` | Writes `member_audit` only when the status really changes (`WHEN` clause) |
 | `sp_borrow_copy(member_id, copy_id, INOUT loan_id)` | procedure | Transaction-safe borrow: member active, copy available, no unpaid fine, fewer than 5 open loans, then a 14-day loan |
 | `sp_return_copy(loan_id, INOUT fine)` | procedure | Refuses a double return, closes the loan, records the fine if > 0 |
@@ -276,7 +290,7 @@ sequenceDiagram
 
 ### Live concurrency demo (two terminals)
 
-Load the demo data once:
+Load the demo data:
 
 ```bash
 docker exec -i advdb-postgres psql -U student -d advdb -v ON_ERROR_STOP=1 < demo/00_setup.sql
@@ -314,13 +328,22 @@ SELECT (SELECT member_id FROM member WHERE card_no='D-1') AS m1,
 | 3 | A | `COMMIT;` | |
 | 4 | B | (unblocks) | `ERROR: Member ... reached the limit of 5 open loans`, then `ROLLBACK;` |
 
-To run the demo again, rebuild with `down -v` / `up -d` (a cleanup script is planned).
+Prompt hints: `advdb=*#` means a transaction is open, `advdb=!#` means it was aborted (type `ROLLBACK;`).
+
+To repeat the demo, quit both psql sessions (`\q`), remove only the demo rows, and load the setup again:
+
+```bash
+docker exec -i advdb-postgres psql -U student -d advdb -v ON_ERROR_STOP=1 < demo/99_cleanup.sql
+docker exec -i advdb-postgres psql -U student -d advdb -v ON_ERROR_STOP=1 < demo/00_setup.sql
+```
+
+The cleanup deletes child rows before parents (foreign keys) inside one transaction and keeps audit rows, because audit history is never deleted.
 
 ### Views
 
 | Object | Type | Purpose |
 |---|---|---|
-| `v_overdue_loans` | view | Open loans past their due date with member, book, branch, days overdue and fine so far. Always current. |
+| `v_overdue_loans` | view | Open loans past their due date with member, book, branch, days overdue and fine so far. Always current. Runs with `security_invoker = true`, so row-level security applies through it |
 | `mv_branch_monthly_stats` | materialized view | Loans and still-open loans per branch per month over the whole history. Stored for fast reads; refresh with `REFRESH MATERIALIZED VIEW CONCURRENTLY mv_branch_monthly_stats;` (allowed by the unique index `uq_mv_branch_month`) |
 
 Quick checks:
@@ -328,9 +351,80 @@ Quick checks:
 ```sql
 SELECT * FROM v_overdue_loans ORDER BY days_overdue DESC LIMIT 5;
 SELECT * FROM mv_branch_monthly_stats ORDER BY month DESC, loans DESC LIMIT 5;
-SELECT * FROM fn_available_copies(1);
 SELECT table_name, operation, count(*) FROM audit_log GROUP BY 1, 2;
 ```
+
+### Seed data (`10_seed.sql`)
+
+A small readable dataset for the demo: 11 real book titles, 12 authors, 3 Constantine branches, 33 copies (`SEED-001` to `SEED-033`, every title in every branch) and 6 members in known states. Every row is found by its natural key (ISBN, card number, barcode, name), never by a generated id.
+
+| Member | State | Shows |
+|---|---|---|
+| S-001 Amina Bensalem | one returned loan, one open loan, one reservation | row-level security (sees 2 loans) |
+| S-002 Yacine Boudiaf | unpaid fine of 110 DA | `sp_borrow_copy` refuses: unpaid fine |
+| S-003 Lina Haddad | *Nedjma* 16 days overdue | `v_overdue_loans`, fine 160 DA |
+| S-004 Karim Mansouri | *La Grande Maison* 6 days overdue, one paid fine | `v_overdue_loans`, fine 60 DA |
+| S-005 Sara Ait Ali | suspended (set by UPDATE, audited) | `sp_borrow_copy` refuses: suspended |
+| S-006 Omar Zerrouki | expired (set by UPDATE, audited) | `member_audit` row |
+
+```sql
+SELECT member_name, book, days_overdue, fine_so_far FROM v_overdue_loans WHERE email LIKE '%@seed.dz';
+SELECT * FROM fn_available_copies((SELECT title_id FROM title WHERE isbn = '9782020000011'));  -- Nedjma
+SELECT member_id, card_no, full_name, status FROM member WHERE card_no LIKE 'S-%';
+```
+
+### Security (`07_security.sql`)
+
+```mermaid
+flowchart TB
+    PUB["PUBLIC<br/>default privileges revoked"]
+    subgraph STAFF["Staff group roles (NOLOGIN)"]
+        direction TB
+        ADM["lib_admin<br/>all privileges"]
+        WR["app_write<br/>INSERT and UPDATE, EXECUTE borrow and return<br/>no DELETE on loan and fine"]
+        RD["app_read<br/>SELECT on all tables and views"]
+        ADM -- inherits --> WR
+        WR -- inherits --> RD
+    end
+    MP["member_portal<br/>catalogue tables + own loans only"]
+    U1["admin_demo"] --> ADM
+    U2["librarian_demo"] --> WR
+    U3["reader_demo"] --> RD
+    U4["member_demo"] --> MP
+    LOAN[("loan<br/>row-level security")]
+    RD -- "policy loan_staff_all: every row" --> LOAN
+    MP -- "policy loan_member_own: member_id = app.member_id" --> LOAN
+```
+
+| Role (NOLOGIN group) | Who | Privileges |
+|---|---|---|
+| `app_read` | reporting, front desk | `SELECT` on all tables and views |
+| `app_write` (inherits `app_read`) | librarians | `INSERT`/`UPDATE` on operational tables, `EXECUTE` on `sp_borrow_copy` / `sp_return_copy`; **no** `DELETE` on loans or fines; audit tables insert-only |
+| `lib_admin` (inherits `app_write`) | administrator | everything |
+| `member_portal` | members (online portal) | catalogue tables + **only their own loans** |
+
+Demo logins: `reader_demo`, `librarian_demo`, `admin_demo`, `member_demo` (password = user name, demo only).
+
+- **Least privilege:** defaults are revoked from `PUBLIC` (tables and procedures), then each role gets only what it needs.
+- **Group roles vs login roles:** privileges are granted to NOLOGIN groups; people log in as users that are members of a group.
+- **Row-level security on `loan`:** staff see every row (`loan_staff_all`); `member_portal` sees only rows where `member_id = current_setting('app.member_id')` (`loan_member_own`). With no setting, it sees nothing.
+- **`v_overdue_loans` uses `security_invoker = true`:** otherwise the view would run with its owner's rights and bypass row-level security.
+- Superusers and the table owner (`student`) bypass row-level security, so tests use `SET ROLE` or a demo login.
+
+Row-level security demo (look up the ids first as `student`, member logins cannot read `member`):
+
+```bash
+docker exec -it advdb-postgres psql -U student -d advdb -c "SELECT member_id, card_no, full_name FROM member WHERE card_no IN ('S-001','S-003');"
+docker exec -it advdb-postgres psql -U member_demo -d advdb
+```
+```sql
+SELECT count(*) FROM loan;                      -- 0: no member set
+SET app.member_id = '<member id of S-003>';     -- replace with the number, e.g. '5009'
+SELECT loan_id, borrowed_on, due_on FROM loan;  -- only Lina's loan
+UPDATE loan SET due_on = due_on + 30;           -- ERROR: permission denied
+```
+
+Inspect the model: `\du` (roles and memberships), `\dp loan` (privileges), `\d loan` (policies at the bottom).
 
 ---
 
@@ -372,9 +466,11 @@ flowchart TB
 
 Indexes: unique `{isbn}`, multikey `{subjects}`, `{category}`, text `{title, subjects}`. More detail: [`mongo/model.md`](mongo/model.md).
 
+The export also contains the 11 seed books, so readable documents are available for the demo, for example `db.books.findOne({ isbn: '9782020000011' })` (*Nedjma*).
+
 ### Load and run
 
-PostgreSQL must be up and `healthy` first, because the documents are built from its data.
+PostgreSQL must have finished its init first (see [Quick start](#quick-start)), because the documents are built from its data.
 
 ```bash
 docker exec -i advdb-postgres psql -U student -d advdb -At < mongo/export_titles.sql > mongo/titles.ndjson
@@ -420,7 +516,7 @@ db.books.aggregate([
 
 ## Part 3: Performance study
 
-Volume loaded by `09_volume.sql`: 50,000 titles, 60,000 copies, 5,000 members, **500,000 returned loans + 2,000 open loans**, and fines for late returns. The loan trigger is disabled during the bulk load only, and `copy.status` is corrected afterwards.
+Volume loaded by `09_volume.sql`: 50,000 titles, 60,000 copies, 5,000 members, **500,000 returned loans + 2,000 open loans**, and fines for late returns (about 86 MB in total). The loan trigger is disabled during the bulk load only, and `copy.status` is corrected afterwards.
 
 ### Run the study
 
@@ -457,14 +553,12 @@ Full analysis: [`perf/before_after.md`](perf/before_after.md) and [`docs/compone
 
 ---
 
-## Known issues and next steps
+## Known limitations
 
-- **Security (roles, GRANT/REVOKE, row-level security):** not implemented yet.
-- **Loan trigger:** a loan inserted with `returned_on` already set still marks the copy `on_loan`. Fix: update the copy only when `returned_on IS NULL`.
-- **Demo reset:** `demo/00_setup.sql` cannot run twice without `down -v`. A `demo/99_cleanup.sql` that deletes only the demo rows is planned.
-- **Seed data:** a small readable dataset (`10_seed.sql`) is planned for the demo.
-- **Audit ids:** inheritance does not enforce `audit_id` uniqueness across child tables (unique in practice through the shared sequence).
-- **MongoDB sync:** changes in PostgreSQL require re-running the export and import.
+- **Audit ids:** inheritance does not enforce `audit_id` uniqueness across the child audit tables (unique in practice through the shared sequence).
+- **Row-level security relies on a session setting:** `app.member_id` must be set by a trusted backend after authenticating the member; a member with a raw SQL connection could set another id.
+- **MongoDB sync:** changes in PostgreSQL (for example an author's name) require re-running the export and import; the two stores are eventually consistent.
+- **Generated catalogue data:** editions and reviews are generated by `enrich.js`, since PostgreSQL has no such tables.
 
 ---
 
@@ -475,3 +569,5 @@ Full analysis: [`perf/before_after.md`](perf/before_after.md) and [`docs/compone
 | Mohamed Dafri | Part 1: PostgreSQL object-relational core |
 | Louai Laouamri | Part 2: MongoDB book catalogue |
 | Khalil Meraihi | Part 3: performance study |
+
+Every member can explain both the PostgreSQL and the MongoDB parts in the defense.
